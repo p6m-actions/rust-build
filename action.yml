@@ -100,7 +100,8 @@ outputs:
     description: "Build status (success or failure)"
     value: ${{ steps.build-status.outputs.status }}
 
-# Define the runs configuration
+# Define the runs configuration. Each bash step runs one phase of scripts/rust-build.sh, which
+# reads the inputs from the INPUT_* environment variables; see docs/design/build.md.
 runs:
   using: "composite"
   steps:
@@ -108,93 +109,37 @@ runs:
       if: inputs.run-format-check == 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: |
-        echo "::group::Running Format Check"
-
-        CMD="${{ inputs.format-command }}"
-
-        # Add --all flag for workspace builds (must come before --)
-        # Note: cargo fmt uses --all instead of --workspace
-        if [[ "${{ inputs.workspace }}" == "true" && "$CMD" == cargo\ fmt* ]]; then
-          CMD="$CMD --all"
-        fi
-
-        # Add format args (e.g., "-- --check")
-        CMD="$CMD ${{ inputs.format-args }}"
-
-        echo "Running command: $CMD"
-        $CMD || {
-          echo "::error::Format check failed. Please run 'cargo fmt' to fix formatting."
-          exit 1
-        }
-        echo "::endgroup::"
+      env:
+        INPUT_WORKSPACE: ${{ inputs.workspace }}
+        INPUT_FORMAT_COMMAND: ${{ inputs.format-command }}
+        INPUT_FORMAT_ARGS: ${{ inputs.format-args }}
+      run: bash "${GITHUB_ACTION_PATH}/scripts/rust-build.sh" format
 
     - name: Lint
       if: inputs.run-lint == 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: |
-        echo "::group::Running Lint"
-
-        CMD="${{ inputs.lint-command }}"
-
-        # Add workspace flag if enabled (must come before --)
-        if [[ "${{ inputs.workspace }}" == "true" && "$CMD" == cargo* ]]; then
-          CMD="$CMD --workspace"
-        fi
-
-        # Add features flags (must come before --)
-        if [[ "${{ inputs.all-features }}" == "true" ]]; then
-          CMD="$CMD --all-features"
-        elif [[ "${{ inputs.no-default-features }}" == "true" ]]; then
-          CMD="$CMD --no-default-features"
-        fi
-
-        if [[ -n "${{ inputs.features }}" ]]; then
-          CMD="$CMD --features ${{ inputs.features }}"
-        fi
-
-        # Add lint args last (e.g., "-- -D warnings")
-        CMD="$CMD ${{ inputs.lint-args }}"
-
-        echo "Running command: $CMD"
-        $CMD || {
-          echo "::error::Linting failed. Please check the logs above for errors."
-          exit 1
-        }
-        echo "::endgroup::"
+      env:
+        INPUT_WORKSPACE: ${{ inputs.workspace }}
+        INPUT_ALL_FEATURES: ${{ inputs.all-features }}
+        INPUT_NO_DEFAULT_FEATURES: ${{ inputs.no-default-features }}
+        INPUT_FEATURES: ${{ inputs.features }}
+        INPUT_LINT_COMMAND: ${{ inputs.lint-command }}
+        INPUT_LINT_ARGS: ${{ inputs.lint-args }}
+      run: bash "${GITHUB_ACTION_PATH}/scripts/rust-build.sh" lint
 
     - name: Test
       if: inputs.run-test == 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: |
-        echo "::group::Running Tests"
-
-        CMD="${{ inputs.test-command }} ${{ inputs.test-args }}"
-
-        # Add workspace flag if enabled
-        if [[ "${{ inputs.workspace }}" == "true" && "$CMD" == cargo* ]]; then
-          CMD="$CMD --workspace"
-        fi
-
-        # Add features flags
-        if [[ "${{ inputs.all-features }}" == "true" ]]; then
-          CMD="$CMD --all-features"
-        elif [[ "${{ inputs.no-default-features }}" == "true" ]]; then
-          CMD="$CMD --no-default-features"
-        fi
-
-        if [[ -n "${{ inputs.features }}" ]]; then
-          CMD="$CMD --features ${{ inputs.features }}"
-        fi
-
-        echo "Running command: $CMD"
-        $CMD || {
-          echo "::error::Tests failed. Please check the logs above for errors."
-          exit 1
-        }
-        echo "::endgroup::"
+      env:
+        INPUT_WORKSPACE: ${{ inputs.workspace }}
+        INPUT_ALL_FEATURES: ${{ inputs.all-features }}
+        INPUT_NO_DEFAULT_FEATURES: ${{ inputs.no-default-features }}
+        INPUT_FEATURES: ${{ inputs.features }}
+        INPUT_TEST_COMMAND: ${{ inputs.test-command }}
+        INPUT_TEST_ARGS: ${{ inputs.test-args }}
+      run: bash "${GITHUB_ACTION_PATH}/scripts/rust-build.sh" test
 
     - name: Archive code coverage results
       if: inputs.archive-coverage == 'true' && inputs.run-test == 'true'
@@ -207,68 +152,31 @@ runs:
       if: inputs.run-build == 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: |
-        echo "::group::Running Build"
-
-        CMD="${{ inputs.build-command }} ${{ inputs.build-args }}"
-
-        # Add workspace flag if enabled
-        if [[ "${{ inputs.workspace }}" == "true" && "$CMD" == cargo* ]]; then
-          CMD="$CMD --workspace"
-        fi
-
-        # Add features flags
-        if [[ "${{ inputs.all-features }}" == "true" ]]; then
-          CMD="$CMD --all-features"
-        elif [[ "${{ inputs.no-default-features }}" == "true" ]]; then
-          CMD="$CMD --no-default-features"
-        fi
-
-        if [[ -n "${{ inputs.features }}" ]]; then
-          CMD="$CMD --features ${{ inputs.features }}"
-        fi
-
-        echo "Running command: $CMD"
-        $CMD || {
-          echo "::error::Build failed. Please check the logs above for errors."
-          exit 1
-        }
-        echo "::endgroup::"
+      env:
+        INPUT_WORKSPACE: ${{ inputs.workspace }}
+        INPUT_ALL_FEATURES: ${{ inputs.all-features }}
+        INPUT_NO_DEFAULT_FEATURES: ${{ inputs.no-default-features }}
+        INPUT_FEATURES: ${{ inputs.features }}
+        INPUT_BUILD_COMMAND: ${{ inputs.build-command }}
+        INPUT_BUILD_ARGS: ${{ inputs.build-args }}
+      run: bash "${GITHUB_ACTION_PATH}/scripts/rust-build.sh" build
 
     - name: List Built Binaries
       if: inputs.run-build == 'true' && success()
       id: built-binaries
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: |
-        echo "::group::Built Binaries"
-
-        # Determine the target directory based on build args
-        if [[ "${{ inputs.build-args }}" == *"--release"* ]]; then
-          TARGET_DIR="target/release"
-        else
-          TARGET_DIR="target/debug"
-        fi
-
-        if [ -d "$TARGET_DIR" ]; then
-          echo "Built binaries in $TARGET_DIR:"
-          # List executable files (binaries)
-          find "$TARGET_DIR" -maxdepth 1 -type f -executable 2>/dev/null || echo "No binaries found"
-        else
-          echo "No target directory found at $TARGET_DIR"
-        fi
-        echo "::endgroup::"
+      env:
+        INPUT_BUILD_ARGS: ${{ inputs.build-args }}
+      run: bash "${GITHUB_ACTION_PATH}/scripts/rust-build.sh" binaries
 
     - name: Set build status
       id: build-status
       if: always()
       shell: bash
-      run: |
-        if [ "${{ job.status }}" == "success" ]; then
-          echo "status=success" >> $GITHUB_OUTPUT
-        else
-          echo "status=failure" >> $GITHUB_OUTPUT
-        fi
+      env:
+        JOB_STATUS: ${{ job.status }}
+      run: bash "${GITHUB_ACTION_PATH}/scripts/rust-build.sh" status
 
 # Define the branding for the action in the GitHub Marketplace
 branding:
